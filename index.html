@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>動物戰棋：物種戰爭</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101827;color:#f1f5f9;font-family:Arial,"Microsoft JhengHei",sans-serif}
+header{text-align:center;padding:15px;background:#1e293b}
+h1{margin:0;font-size:23px}
+main{max-width:1100px;margin:auto;padding:12px}
+.panel{background:#1e293b;border:1px solid #334155;border-radius:12px;padding:12px;margin-bottom:12px}
+button{background:#2563eb;color:white;border:0;border-radius:8px;padding:9px 13px;margin:3px;cursor:pointer;font-size:14px}
+button:disabled{opacity:.35;cursor:not-allowed}
+button.secondary{background:#475569}
+button.green{background:#15803d}
+button.red{background:#b91c1c}
+#board{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:3px;max-width:680px;margin:auto}
+.cell{aspect-ratio:1;background:#334155;border:1px solid #475569;border-radius:5px;display:flex;align-items:center;justify-content:center;flex-direction:column;position:relative;cursor:pointer;min-width:0;padding:1px}
+.cell:nth-child(odd){background:#3b4b60}
+.cell.selected{outline:3px solid #facc15}
+.cell.move{background:#166534}
+.cell.attack{background:#991b1b}
+.piece{font-size:clamp(15px,3vw,27px);line-height:1.1}
+.hp{font-size:clamp(7px,1.5vw,11px);color:#fff}
+.side{font-size:9px;color:#cbd5e1}
+#status{font-weight:bold;color:#facc15}
+#roster{display:grid;grid-template-columns:repeat(auto-fill,minmax(135px,1fr));gap:6px}
+.animal{background:#334155;border:1px solid #475569;border-radius:8px;padding:8px;text-align:left}
+.animal.chosen{border:2px solid #facc15;background:#475569}
+#log{height:110px;overflow:auto;font-size:13px;color:#cbd5e1}
+.stats{display:flex;flex-wrap:wrap;gap:8px;font-size:13px}
+@media(max-width:600px){main{padding:6px}.panel{padding:8px}h1{font-size:19px}#board{gap:2px}.cell{border-radius:3px}}
+</style>
+</head>
+<body>
+<header><h1>動物戰棋：物種戰爭</h1><small>ANIMAL TACTICS · SPECIES WAR v1.2</small></header>
+<main>
+<section class="panel" id="setup">
+<h3>第一步：選擇你的出戰動物（最多 5 隻）</h3>
+<div id="roster"></div>
+<p id="teamCount">已選擇 0 / 5</p>
+<button class="green" onclick="startGame()">開始戰鬥</button>
+</section>
+
+<section class="panel" id="game" hidden>
+<div class="stats">
+<span>回合：<b id="round">1</b></span>
+<span>目前：<b id="turn">玩家</b></span>
+<span>行動點：<b id="ap">5 / 5</b></span>
+<span>我方存活：<b id="mine">5</b></span>
+<span>敵方存活：<b id="enemy">5</b></span>
+</div>
+<p id="status">選擇一隻我方棋子。</p>
+<div id="board"></div>
+<div class="panel" style="margin-top:10px">
+<h3>棋子資訊</h3>
+<div id="info">尚未選擇棋子</div>
+</div>
+<div class="panel">
+<h3>功能卡</h3>
+<button onclick="useCard('蜂蜜')">蜂蜜：我方三隻棋子恢復 100 血</button>
+<button onclick="useCard('獵殺')">獵殺：敵方隨機三隻受到 200 傷害</button>
+<button onclick="useCard('外來者')">外來者：全場棋子失去 40 血</button>
+<button onclick="useCard('隕石')">隕石：敵方棋子受到 150 傷害</button>
+<p><small>每張功能卡消耗 2 AP，每回合最多使用一次。</small></p>
+</div>
+<div class="panel">
+<h3>回合操作</h3>
+<button class="green" onclick="endTurn()">結束回合</button>
+<button class="secondary" onclick="clearSelection()">取消選擇</button>
+</div>
+<div class="panel"><h3>戰鬥紀錄</h3><div id="log"></div></div>
+</section>
+</main>
+<script>
+const animals=[
+["揚子鱷","🐊",200,240,400,13,"經過周圍敵人時造成傷害"],
+["帝王蠍","🦂",400,190,650,27,"受到攻擊時反彈部分傷害"],
+["聖誕島鼠","🐀",400,180,200,20,"不受負面效果影響"],
+["渡渡鳥","🦤",600,100,700,5,"每回合恢復生命"],
+["石虎","🐆",300,300,400,18,"攻擊留下傷疤"],
+["奇美拉蜘蛛","🕷️",100,400,300,22,"攻擊附帶蜘蛛網效果"],
+["聖露西亞游蛇","🐍",250,220,320,27,"攻擊附加中毒"],
+["穿山甲","🦔",900,110,700,8,"每回合恢復部分護盾"],
+["海獺","🦦",400,260,290,13,"每回合恢復一名隊友生命"],
+["鋸齒虎","🐅",170,240,500,21,"攻擊優先破壞護盾"],
+["波斯虎","🐯",500,100,300,16,"可直接攻擊生命"],
+["豺","🐕",300,300,300,16,"攻擊留下傷疤"],
+["臘虎","🐺",150,400,200,10,"攻擊使敵人恐慌"],
+["台灣黑熊","🐻",600,400,630,1,"每回合恢復隊友護盾與生命"],
+["關島狐蝠","🦇",0,60,490,30,"免疫功能卡"],
+["長毛象","🦣",900,200,900,4,"可對周圍敵人造成範圍傷害"],
+["原牛","🐂",430,100,650,0,"免疫負面效果與卡片效果"],
+["樹蛙","🐸",130,310,200,19,"攻擊降低敵人移動力"],
+["加灣鼠海豚","🐬",500,270,400,22,"恢復周圍隊友生命"],
+["爪哇犀牛","🦏",670,340,400,7,"陣亡時可召喚棋子"],
+["食猿鵰","🦅",400,250,400,19,"被召喚時獲得強化"],
+["鈍口螈","🦎",550,230,300,10,"有機率閃避攻擊"],
+["西西里狼","🐺",300,300,350,16,"擊敗敵人後增加攻擊"],
+["袋狼","🦘",200,200,460,20,"雙方使用功能卡時獲得強化"]
+];
+let selectedTeam=[],units=[],selected=null,ap=5,round=1,turn="player",cardUsed=false,gameOver=false;
+const $=id=>document.getElementById(id);
+function renderRoster(){
+ $("roster").innerHTML="";
+ animals.forEach((a,i)=>{
+  let b=document.createElement("button");
+  b.className="animal"+(selectedTeam.includes(i)?" chosen":"");
+  b.innerHTML=`${a[1]} ${a[0]}<br><small>盾 ${a[2]}｜攻 ${a[3]}｜血 ${a[4]}｜移 ${a[5]}</small>`;
+  b.onclick=()=>{if(selectedTeam.includes(i))selectedTeam=selectedTeam.filter(x=>x!==i);else if(selectedTeam.length<5)selectedTeam.push(i);renderRoster()};
+  $("roster").appendChild(b);
+ });
+ $("teamCount").textContent=`已選擇 ${selectedTeam.length} / 5`;
+}
+function startGame(){
+ if(selectedTeam.length!==5){alert("請選滿 5 隻動物！");return}
+ $("setup").hidden=true;$("game").hidden=false;
+ units=[];
+ selectedTeam.forEach((id,i)=>units.push(makeUnit(id,"player",9,i+2)));
+ let ids=animals.map((a,i)=>i).sort(()=>Math.random()-.5).slice(0,5);
+ ids.forEach((id,i)=>units.push(makeUnit(id,"ai",0,i+2)));
+ log("戰鬥開始！玩家先攻。");draw();
+}
+function makeUnit(id,side,y,x){
+ let a=animals[id];
+ return {id,name:a[0],emoji:a[1],shield:a[2],maxShield:a[2],attack:a[3],hp:a[4],maxHp:a[4],move:a[5],skill:a[6],side,x,y,alive:true,acted:false,poison:0,panic:0};
+}
+function draw(){
+ $("board").innerHTML="";
+ for(let y=0;y<10;y++)for(let x=0;x<10;x++){
+  let u=units.find(z=>z.alive&&z.x===x&&z.y===y);
+  let c=document.createElement("div");c.className="cell";
+  if(selected===u)c.classList.add("selected");
+  if(selected&&!u&&turn==="player"&&ap>0&&distance(selected,x,y)<=selected.move)c.classList.add("move");
+  if(selected&&u&&u.side==="ai"&&distance(selected,x,y)===1)c.classList.add("attack");
+  if(u)c.innerHTML=`<span class="piece">${u.emoji}</span><span class="hp">${Math.max(0,u.hp)}♥</span><span class="side">${u.shield}盾</span>`;
+  c.onclick=()=>clickCell(x,y);$("board").appendChild(c);
+ }
+ update();
+}
+function distance(u,x,y){return Math.abs(u.x-x)+Math.abs(u.y-y)}
+function clickCell(x,y){
+ if(turn!=="player"||gameOver)return;
+ let u=units.find(z=>z.alive&&z.x===x&&z.y===y);
+ if(u&&u.side==="player"){selected=u;showInfo();draw();return}
+ if(!selected||ap<=0)return;
+ if(u&&u.side==="ai"){
+  if(distance(selected,x,y)!==1){$("status").textContent="目標不在攻擊範圍內。";return}
+  attack(selected,u);ap--;selected.acted=true;selected=null;draw();checkWin();return;
+ }
+ if(!u){
+  let d=distance(selected,x,y);
+  if(d===0||d>selected.move){$("status").textContent="超出移動範圍！";return}
+  selected.x=x;selected.y=y;ap--;selected.acted=true;
+  log(selected.name+" 移動了。");selected=null;draw();
+ }
+}
+function attack(a,b){
+ let damage=a.attack;
+ if(a.id===9){let hit=Math.min(b.shield,damage);b.shield-=hit;damage=0}
+ else if(a.id===10)damage=Math.min(b.hp,damage);
+ else{
+  let hit=Math.min(b.shield,damage);b.shield-=hit;damage-=hit;
+  b.hp-=damage;
+ }
+ if(a.id===6)b.poison=3;
+ if(a.id===4||a.id===11)b.scar=true;
+ if(a.id===12)b.panic=1;
+ if(a.id===5)b.web=true;
+ if(a.id===0){
+  units.filter(v=>v.alive&&v.side==="ai"&&distance(a,v.x,v.y)<=1).forEach(v=>v.hp-=130);
+ }
+ if(a.id===15)units.filter(v=>v.alive&&v.side==="ai"&&distance(a,v.x,v.y)<=1).forEach(v=>v.hp-=100);
+ if(b.scar){b.hp-=100;b.scar=false}
+ if(a.id===1){a.shield=Math.min(a.maxShield,a.shield+Math.floor(damage*.5))}
+ if(a.id===21&&Math.random()<.5){log(b.name+" 閃避了攻擊！");return}
+ log(a.name+" 攻擊 "+b.name+"，造成 "+(a.attack)+" 點傷害。");
+ if(b.hp<=0){b.alive=false;log(b.name+" 被擊敗！");}
+}
+function useCard(name){
+ if(turn!=="player"||ap<2||cardUsed||gameOver){$("status").textContent="行動點不足或本回合已使用功能卡。";return}
+ let mine=units.filter(u=>u.alive&&u.side==="player"),foe=units.filter(u=>u.alive&&u.side==="ai");
+ if(name==="蜂蜜")mine.sort((a,b)=>a.hp-b.hp).slice(0,3).forEach(u=>u.hp=Math.min(u.maxHp,u.hp+100));
+ if(name==="獵殺")foe.sort(()=>Math.random()-.5).slice(0,3).forEach(u=>hurt(u,200));
+ if(name==="外來者")units.filter(u=>u.alive).forEach(u=>hurt(u,40));
+ if(name==="隕石")foe.forEach(u=>hurt(u,150));
+ ap-=2;cardUsed=true;log("使用功能卡："+name);draw();checkWin();
+}
+function hurt(u,n){let h=Math.min(u.shield,n);u.shield-=h;u.hp-=n-h;if(u.hp<=0){u.alive=false;log(u.name+" 被淘汰！")}}
+function clearSelection(){selected=null;$("info").textContent="尚未選擇棋子";draw()}
+function showInfo(){
+ if(!selected)return;
+ $("info").innerHTML=`<b>${selected.emoji} ${selected.name}</b><br>護盾：${selected.shield}/${selected.maxShield}　攻擊：${selected.attack}<br>生命：${selected.hp}/${selected.maxHp}　移動力：${selected.move}<br>技能：${selected.skill}`;
+}
+function update(){
+ $("round").textContent=round;$("turn").textContent=turn==="player"?"玩家":"電腦";
+ $("ap").textContent=ap+" / 5";
+ $("mine").textContent=units.filter(u=>u.alive&&u.side==="player").length;
+ $("enemy").textContent=units.filter(u=>u.alive&&u.side==="ai").length;
+ if(selected)showInfo();
+}
+function log(s){$("log").innerHTML+=s+"<br>";$("log").scrollTop=$("log").scrollHeight}
+function endTurn(){
+ if(turn!=="player"||gameOver)return;
+ selected=null;turn="ai";ap=5;cardUsed=false;round++;draw();
+ setTimeout(aiTurn,500);
+}
+function aiTurn(){
+ if(gameOver)return;
+ let actions=0;
+ while(ap>0&&actions<5){
+  let foes=units.filter(u=>u.alive&&u.side==="player");
+  let allies=units.filter(u=>u.alive&&u.side==="ai");
+  if(!foes.length||!allies.length)break;
+  let a=allies.sort((x,y)=>Math.min(...foes.map(f=>distance(x,f.x,f.y)))-Math.min(...foes.map(f=>distance(y,f.x,f.y))))[0];
+  let target=foes.sort((x,y)=>distance(a,x.x,x.y)-distance(a,y,x.y))[0];
+  if(distance(a,target.x,target.y)===1){attack(a,target);ap--}
+  else{
+   let dx=Math.sign(target.x-a.x),dy=Math.sign(target.y-a.y);
+   let moves=[[a.x+dx,a.y],[a.x,a.y+dy],[a.x-dx,a.y],[a.x,a.y-dy]];
+   let moved=false;
+   for(let [x,y] of moves){
+    if(x<0||x>9||y<0||y>9||units.some(u=>u.alive&&u.x===x&&u.y===y))continue;
+    if(distance(a,x,y)<=a.move){a.x=x;a.y=y;ap--;moved=true;break}
+   }
+   if(!moved)break;
+  }
+  actions++;
+ }
+ units.filter(u=>u.alive&&u.side==="ai").forEach(u=>{if(u.id===1)u.shield=Math.min(u.maxShield,u.shield+20)});
+ units.filter(u=>u.alive&&u.side==="player").forEach(u=>{if(u.poison>0){hurt(u,50);u.poison--}});
+ checkWin();
+ if(!gameOver){turn="player";ap=5;cardUsed=false;round++;log("輪到玩家行動。");draw()}
+}
+function checkWin(){
+ let a=units.some(u=>u.alive&&u.side==="player"),b=units.some(u=>u.alive&&u.side==="ai");
+ if(!a||!b){gameOver=true;$("status").textContent=a?"勝利！你贏得了戰鬥！":"戰敗！再試一次吧。";log(a?"玩家獲勝！":"電腦獲勝！")}
+}
+renderRoster();
+</script>
+</body>
+</html>
